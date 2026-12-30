@@ -1,7 +1,7 @@
 //@version=6
-strategy("XAUUSD PRO v2.1 - Clear BUY SELL Labels", overlay=true, initial_capital=10000, currency=currency.USD, pyramiding=0, default_qty_type=strategy.fixed, default_qty_value=0.01, commission_type=strategy.commission.percent, commission_value=0.02, slippage=2, process_orders_on_close=true)
+strategy("XAUUSD PRO v2.2 - GBP Risk Based Sizing", overlay=true, initial_capital=1000, currency=currency.GBP, pyramiding=0, default_qty_type=strategy.fixed, default_qty_value=0.01, commission_type=strategy.commission.percent, commission_value=0.02, slippage=2, margin_long=100, margin_short=100, process_orders_on_close=true)
 
-// XAUUSD PRO v2.0
+// XAUUSD PRO v2.2 - simulated GBP 1,000 account with risk-based sizing.
 // Built for 5-minute XAUUSD entries with confirmed 15-minute trend confirmation.
 // Backtest assumptions (quantity, fees and slippage) must be checked against your broker's contract.
 
@@ -13,7 +13,9 @@ string DISPLAY = "4. Chart display"
 int pivotLen = input.int(3, "Swing pivot strength", minval=2, maxval=10, group=CORE)
 int maxTradesDay = input.int(5, "Maximum entries per day", minval=1, maxval=20, group=CORE)
 int setupExpiry = input.int(24, "Expire setup after bars", minval=5, maxval=100, group=CORE)
-float orderQty = input.float(0.01, "Backtest order quantity (check symbol units)", minval=0.001, step=0.001, group=RISK)
+float riskPct = input.float(0.5, "Equity risk per trade (%)", minval=0.1, maxval=2.0, step=0.1, group=RISK)
+float maxQty = input.float(1.0, "Maximum quantity cap (broker units)", minval=0.001, step=0.001, group=RISK)
+float qtyStep = input.float(0.001, "Quantity step (broker units)", minval=0.001, step=0.001, group=RISK)
 float rr = input.float(2.0, "Take profit (R multiple)", minval=0.5, step=0.25, group=RISK)
 float slBufferATR = input.float(0.20, "Stop buffer (ATR)", minval=0.0, step=0.05, group=RISK)
 int rsiLen = input.int(14, "RSI length", minval=2, group=FILTERS)
@@ -137,7 +139,11 @@ bool canTrade = tradesToday < maxTradesDay and strategy.position_size == 0
 if canTrade and longSetup
     float stopPrice = math.min(bullSweepLow, bullZoneBottom) - atr * slBufferATR
     float riskDistance = close - stopPrice
-    if riskDistance > syminfo.mintick
+    float riskPerUnitAccount = strategy.convert_to_account(riskDistance * syminfo.pointvalue)
+    float riskCash = strategy.equity * riskPct / 100.0
+    float rawQty = riskPerUnitAccount > 0 ? riskCash / riskPerUnitAccount : 0.0
+    float orderQty = math.min(math.floor(rawQty / qtyStep) * qtyStep, maxQty)
+    if riskDistance > syminfo.mintick and orderQty >= qtyStep
         float targetPrice = close + riskDistance * rr
         strategy.entry("BUY", strategy.long, qty=orderQty)
         strategy.exit("BUY EXIT", "BUY", stop=stopPrice, limit=targetPrice)
@@ -149,7 +155,11 @@ if canTrade and longSetup
 if canTrade and shortSetup
     float stopPrice = math.max(bearSweepHigh, bearZoneTop) + atr * slBufferATR
     float riskDistance = stopPrice - close
-    if riskDistance > syminfo.mintick
+    float riskPerUnitAccount = strategy.convert_to_account(riskDistance * syminfo.pointvalue)
+    float riskCash = strategy.equity * riskPct / 100.0
+    float rawQty = riskPerUnitAccount > 0 ? riskCash / riskPerUnitAccount : 0.0
+    float orderQty = math.min(math.floor(rawQty / qtyStep) * qtyStep, maxQty)
+    if riskDistance > syminfo.mintick and orderQty >= qtyStep
         float targetPrice = close - riskDistance * rr
         strategy.entry("SELL", strategy.short, qty=orderQty)
         strategy.exit("SELL EXIT", "SELL", stop=stopPrice, limit=targetPrice)
@@ -179,7 +189,7 @@ alertcondition(canTrade and shortSetup, "XAUUSD PRO v2 SELL", "Potential XAUUSD 
 var table dash = table.new(position.top_right, 2, 7, border_width=1)
 if barstate.islast and showDashboard
     table.cell(dash, 0, 0, "XAUUSD PRO", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
-    table.cell(dash, 1, 0, "v2.1", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
+    table.cell(dash, 1, 0, "v2.2", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
     table.cell(dash, 0, 1, "15m direction")
     table.cell(dash, 1, 1, bullBias ? "BULLISH" : bearBias ? "BEARISH" : "NEUTRAL", text_color=bullBias ? color.lime : bearBias ? color.red : color.silver)
     table.cell(dash, 0, 2, "RSI")
@@ -190,7 +200,8 @@ if barstate.islast and showDashboard
     table.cell(dash, 1, 4, inSession ? "ACTIVE" : "CLOSED", text_color=inSession ? color.lime : color.gray)
     table.cell(dash, 0, 5, "Volatility")
     table.cell(dash, 1, 5, volatilityOK ? "OK" : "LOW", text_color=volatilityOK ? color.lime : color.orange)
-    table.cell(dash, 0, 6, "Signal state")
+    table.cell(dash, 0, 6, "Risk / trade")
+    table.cell(dash, 1, 6, str.tostring(riskPct, "#.##") + "%")
     table.cell(dash, 1, 6, strategy.position_size > 0 ? "LONG OPEN" : strategy.position_size < 0 ? "SHORT OPEN" : "WAITING")
 
 if barstate.islast and not showDashboard
