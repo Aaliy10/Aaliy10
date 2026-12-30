@@ -1,7 +1,7 @@
 //@version=6
-strategy("XAUUSD PRO • Hybrid SMC", overlay=true, initial_capital=10000, currency=currency.USD, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.02, process_orders_on_close=true)
+strategy("XAUUSD PRO - Hybrid SMC", overlay=true, initial_capital=10000, currency=currency.USD, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.02, process_orders_on_close=true)
 
-// XAUUSD PRO v1.0 — educational research tool, not a guaranteed signal service.
+// XAUUSD PRO v1.0 - educational research tool, not a guaranteed signal service.
 // Designed for XAUUSD 5m entries with a confirmed 15m trend filter.
 
 string G1 = "Core settings"
