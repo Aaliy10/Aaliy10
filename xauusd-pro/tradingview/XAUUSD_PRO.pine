@@ -1,5 +1,5 @@
 //@version=6
-strategy("XAUUSD PRO v2 - Clear Hybrid SMC", overlay=true, initial_capital=10000, currency=currency.USD, pyramiding=0, default_qty_type=strategy.fixed, default_qty_value=0.01, commission_type=strategy.commission.percent, commission_value=0.02, slippage=2, process_orders_on_close=true)
+strategy("XAUUSD PRO v2.1 - Clear BUY SELL Labels", overlay=true, initial_capital=10000, currency=currency.USD, pyramiding=0, default_qty_type=strategy.fixed, default_qty_value=0.01, commission_type=strategy.commission.percent, commission_value=0.02, slippage=2, process_orders_on_close=true)
 
 // XAUUSD PRO v2.0
 // Built for 5-minute XAUUSD entries with confirmed 15-minute trend confirmation.
@@ -139,8 +139,8 @@ if canTrade and longSetup
     float riskDistance = close - stopPrice
     if riskDistance > syminfo.mintick
         float targetPrice = close + riskDistance * rr
-        strategy.entry("LONG", strategy.long, qty=orderQty)
-        strategy.exit("LONG EXIT", "LONG", stop=stopPrice, limit=targetPrice)
+        strategy.entry("BUY", strategy.long, qty=orderQty)
+        strategy.exit("BUY EXIT", "BUY", stop=stopPrice, limit=targetPrice)
         tradesToday += 1
         bullSwept := false
         bullBroken := false
@@ -151,8 +151,8 @@ if canTrade and shortSetup
     float riskDistance = stopPrice - close
     if riskDistance > syminfo.mintick
         float targetPrice = close - riskDistance * rr
-        strategy.entry("SHORT", strategy.short, qty=orderQty)
-        strategy.exit("SHORT EXIT", "SHORT", stop=stopPrice, limit=targetPrice)
+        strategy.entry("SELL", strategy.short, qty=orderQty)
+        strategy.exit("SELL EXIT", "SELL", stop=stopPrice, limit=targetPrice)
         tradesToday += 1
         bearSwept := false
         bearBroken := false
@@ -179,7 +179,7 @@ alertcondition(canTrade and shortSetup, "XAUUSD PRO v2 SELL", "Potential XAUUSD 
 var table dash = table.new(position.top_right, 2, 7, border_width=1)
 if barstate.islast and showDashboard
     table.cell(dash, 0, 0, "XAUUSD PRO", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
-    table.cell(dash, 1, 0, "v2.0", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
+    table.cell(dash, 1, 0, "v2.1", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
     table.cell(dash, 0, 1, "15m direction")
     table.cell(dash, 1, 1, bullBias ? "BULLISH" : bearBias ? "BEARISH" : "NEUTRAL", text_color=bullBias ? color.lime : bearBias ? color.red : color.silver)
     table.cell(dash, 0, 2, "RSI")
