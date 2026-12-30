@@ -1,50 +1,60 @@
 //@version=6
-strategy("XAUUSD PRO - Hybrid SMC", overlay=true, initial_capital=10000, currency=currency.USD, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.02, process_orders_on_close=true)
+strategy("XAUUSD PRO v2 - Clear Hybrid SMC", overlay=true, initial_capital=10000, currency=currency.USD, pyramiding=0, default_qty_type=strategy.fixed, default_qty_value=0.01, commission_type=strategy.commission.percent, commission_value=0.02, slippage=2, process_orders_on_close=true)
 
-// XAUUSD PRO v1.0 - educational research tool, not a guaranteed signal service.
-// Designed for XAUUSD 5m entries with a confirmed 15m trend filter.
+// XAUUSD PRO v2.0
+// Built for 5-minute XAUUSD entries with confirmed 15-minute trend confirmation.
+// Backtest assumptions (quantity, fees and slippage) must be checked against your broker's contract.
 
-string G1 = "Core settings"
-string G2 = "Filters"
-string G3 = "Risk / backtest"
-string G4 = "Sessions"
-int pivotLen = input.int(3, "Swing pivot length", minval=2, maxval=10, group=G1)
-int maxTradesDay = input.int(5, "Maximum entries per day", minval=1, maxval=20, group=G1)
-int rsiLen = input.int(14, "RSI length", minval=2, group=G2)
-int emaFastLen = input.int(50, "15m fast EMA", minval=2, group=G2)
-int emaSlowLen = input.int(200, "15m slow EMA", minval=3, group=G2)
-float minBodyATR = input.float(0.55, "Displacement body (ATR)", minval=0.1, step=0.05, group=G2)
-float rr = input.float(2.0, "Take-profit R multiple", minval=0.5, step=0.25, group=G3)
-float slBufferATR = input.float(0.20, "Stop buffer (ATR)", minval=0.0, step=0.05, group=G3)
-bool useSession = input.bool(true, "Trade London / New York sessions", group=G4)
-string tradeSession = input.session("0700-1100,1300-1600", "Session (London time)", group=G4)
+string CORE = "1. Core"
+string FILTERS = "2. Confirmation filters"
+string RISK = "3. Backtest and risk"
+string DISPLAY = "4. Chart display"
+
+int pivotLen = input.int(3, "Swing pivot strength", minval=2, maxval=10, group=CORE)
+int maxTradesDay = input.int(5, "Maximum entries per day", minval=1, maxval=20, group=CORE)
+int setupExpiry = input.int(24, "Expire setup after bars", minval=5, maxval=100, group=CORE)
+float orderQty = input.float(0.01, "Backtest order quantity (check symbol units)", minval=0.001, step=0.001, group=RISK)
+float rr = input.float(2.0, "Take profit (R multiple)", minval=0.5, step=0.25, group=RISK)
+float slBufferATR = input.float(0.20, "Stop buffer (ATR)", minval=0.0, step=0.05, group=RISK)
+int rsiLen = input.int(14, "RSI length", minval=2, group=FILTERS)
+int emaFastLen = input.int(50, "15m EMA fast", minval=2, group=FILTERS)
+int emaSlowLen = input.int(200, "15m EMA slow", minval=3, group=FILTERS)
+float minBodyATR = input.float(0.65, "Minimum displacement body (ATR)", minval=0.1, step=0.05, group=FILTERS)
+float minAtrPct = input.float(0.0, "Minimum ATR as % of price (0 = off)", minval=0.0, step=0.01, group=FILTERS)
+bool useSession = input.bool(true, "Use London / New York session filter", group=FILTERS)
+string tradeSession = input.session("0700-1100,1300-1600", "Session in London time", group=FILTERS)
+bool showSweeps = input.bool(false, "Show liquidity sweep dots", group=DISPLAY)
+bool showFVG = input.bool(true, "Show active FVG zone boundaries", group=DISPLAY)
+bool showSwingLevels = input.bool(false, "Show latest swing levels", group=DISPLAY)
+bool showDashboard = input.bool(true, "Show dashboard", group=DISPLAY)
 
 if not (timeframe.isminutes and timeframe.multiplier == 5)
-    runtime.error("XAUUSD PRO is designed for a 5-minute chart. Use 15m data for confirmation.")
+    runtime.error("Use XAUUSD PRO v2 on a 5-minute chart.")
 
 float atr = ta.atr(14)
 float rsi = ta.rsi(close, rsiLen)
-float body = math.abs(close - open)
+float candleBody = math.abs(close - open)
 bool inSession = not useSession or not na(time(timeframe.period, tradeSession, "Europe/London"))
+bool volatilityOK = minAtrPct == 0.0 or (atr / close * 100.0 >= minAtrPct)
 
-// Confirmed 15m values only. lookahead_off avoids future leakage.
-float htfClose = request.security(syminfo.tickerid, "15", close, barmerge.gaps_off, barmerge.lookahead_off)
-float htfFast = request.security(syminfo.tickerid, "15", ta.ema(close, emaFastLen), barmerge.gaps_off, barmerge.lookahead_off)
-float htfSlow = request.security(syminfo.tickerid, "15", ta.ema(close, emaSlowLen), barmerge.gaps_off, barmerge.lookahead_off)
+// Use the previous, fully closed 15-minute candle to avoid using a developing HTF candle.
+float htfClose = request.security(syminfo.tickerid, "15", close[1], barmerge.gaps_off, barmerge.lookahead_on)
+float htfFast = request.security(syminfo.tickerid, "15", ta.ema(close, emaFastLen)[1], barmerge.gaps_off, barmerge.lookahead_on)
+float htfSlow = request.security(syminfo.tickerid, "15", ta.ema(close, emaSlowLen)[1], barmerge.gaps_off, barmerge.lookahead_on)
 bool bullBias = htfClose > htfFast and htfFast > htfSlow
 bool bearBias = htfClose < htfFast and htfFast < htfSlow
 
-// Confirmed swing points; pivots are only known after pivotLen bars.
-float ph = ta.pivothigh(high, pivotLen, pivotLen)
-float pl = ta.pivotlow(low, pivotLen, pivotLen)
+// Confirmed pivots are delayed by pivotLen bars by design.
+float pivotHigh = ta.pivothigh(high, pivotLen, pivotLen)
+float pivotLow = ta.pivotlow(low, pivotLen, pivotLen)
 var float lastSwingHigh = na
 var float lastSwingLow = na
-if not na(ph)
-    lastSwingHigh := ph
-if not na(pl)
-    lastSwingLow := pl
+if not na(pivotHigh)
+    lastSwingHigh := pivotHigh
+if not na(pivotLow)
+    lastSwingLow := pivotLow
 
-// Liquidity sweep -> structure break -> FVG -> FVG retest.
+// Sequence: sweep -> displacement structure break -> FVG -> retest.
 var bool bullSwept = false
 var bool bearSwept = false
 var bool bullBroken = false
@@ -57,6 +67,10 @@ var float bearZoneTop = na
 var float bearZoneBottom = na
 var bool bullZoneActive = false
 var bool bearZoneActive = false
+var int bullSweepBar = na
+var int bearSweepBar = na
+var int bullZoneBar = na
+var int bearZoneBar = na
 
 bool newBullSweep = not na(lastSwingLow) and low < lastSwingLow and close > lastSwingLow
 bool newBearSweep = not na(lastSwingHigh) and high > lastSwingHigh and close < lastSwingHigh
@@ -65,21 +79,31 @@ if newBullSweep
     bullSwept := true
     bullBroken := false
     bullSweepLow := low
+    bullSweepBar := bar_index
     bullZoneActive := false
 if newBearSweep
     bearSwept := true
     bearBroken := false
     bearSweepHigh := high
+    bearSweepBar := bar_index
     bearZoneActive := false
 
-bool bullDisplacement = close > open and body >= atr * minBodyATR
-bool bearDisplacement = close < open and body >= atr * minBodyATR
-bool bullChoCh = bullSwept and not bullBroken and not na(lastSwingHigh) and close > lastSwingHigh and bullDisplacement
-bool bearChoCh = bearSwept and not bearBroken and not na(lastSwingLow) and close < lastSwingLow and bearDisplacement
+if bullSwept and not na(bullSweepBar) and bar_index - bullSweepBar > setupExpiry
+    bullSwept := false
+    bullBroken := false
+    bullZoneActive := false
+if bearSwept and not na(bearSweepBar) and bar_index - bearSweepBar > setupExpiry
+    bearSwept := false
+    bearBroken := false
+    bearZoneActive := false
 
-if bullChoCh
+bool bullDisplacement = close > open and candleBody >= atr * minBodyATR
+bool bearDisplacement = close < open and candleBody >= atr * minBodyATR
+bool bullStructureBreak = bullSwept and not bullBroken and not na(lastSwingHigh) and close > lastSwingHigh and bullDisplacement
+bool bearStructureBreak = bearSwept and not bearBroken and not na(lastSwingLow) and close < lastSwingLow and bearDisplacement
+if bullStructureBreak
     bullBroken := true
-if bearChoCh
+if bearStructureBreak
     bearBroken := true
 
 bool bullFVG = low > high[2]
@@ -88,69 +112,86 @@ if bullBroken and bullFVG
     bullZoneTop := low
     bullZoneBottom := high[2]
     bullZoneActive := true
+    bullZoneBar := bar_index
 if bearBroken and bearFVG
     bearZoneTop := low[2]
     bearZoneBottom := high
     bearZoneActive := true
+    bearZoneBar := bar_index
 
-bool bullRetest = bullZoneActive and low <= bullZoneTop and close > bullZoneBottom and close > open
-bool bearRetest = bearZoneActive and high >= bearZoneBottom and close < bearZoneTop and close < open
-bool longSetup = bullRetest and bullBias and rsi > 50 and inSession
-bool shortSetup = bearRetest and bearBias and rsi < 50 and inSession
+if bullZoneActive and (close < bullZoneBottom or bar_index - bullZoneBar > setupExpiry)
+    bullZoneActive := false
+if bearZoneActive and (close > bearZoneTop or bar_index - bearZoneBar > setupExpiry)
+    bearZoneActive := false
+
+bool bullRetest = bullZoneActive and bar_index > bullZoneBar and low <= bullZoneTop and close > bullZoneBottom and close > open
+bool bearRetest = bearZoneActive and bar_index > bearZoneBar and high >= bearZoneBottom and close < bearZoneTop and close < open
+bool longSetup = barstate.isconfirmed and bullRetest and bullBias and rsi > 52 and inSession and volatilityOK
+bool shortSetup = barstate.isconfirmed and bearRetest and bearBias and rsi < 48 and inSession and volatilityOK
 
 var int tradesToday = 0
 if ta.change(time("D")) != 0
     tradesToday := 0
 bool canTrade = tradesToday < maxTradesDay and strategy.position_size == 0
 
-var float activeSL = na
-var float activeTP = na
 if canTrade and longSetup
-    activeSL := math.min(bullSweepLow, bullZoneBottom) - atr * slBufferATR
-    float risk = close - activeSL
-    if risk > syminfo.mintick
-        activeTP := close + risk * rr
-        strategy.entry("LONG", strategy.long)
-        strategy.exit("LONG EXIT", "LONG", stop=activeSL, limit=activeTP)
+    float stopPrice = math.min(bullSweepLow, bullZoneBottom) - atr * slBufferATR
+    float riskDistance = close - stopPrice
+    if riskDistance > syminfo.mintick
+        float targetPrice = close + riskDistance * rr
+        strategy.entry("LONG", strategy.long, qty=orderQty)
+        strategy.exit("LONG EXIT", "LONG", stop=stopPrice, limit=targetPrice)
         tradesToday += 1
         bullSwept := false
         bullBroken := false
         bullZoneActive := false
+
 if canTrade and shortSetup
-    activeSL := math.max(bearSweepHigh, bearZoneTop) + atr * slBufferATR
-    float risk = activeSL - close
-    if risk > syminfo.mintick
-        activeTP := close - risk * rr
-        strategy.entry("SHORT", strategy.short)
-        strategy.exit("SHORT EXIT", "SHORT", stop=activeSL, limit=activeTP)
+    float stopPrice = math.max(bearSweepHigh, bearZoneTop) + atr * slBufferATR
+    float riskDistance = stopPrice - close
+    if riskDistance > syminfo.mintick
+        float targetPrice = close - riskDistance * rr
+        strategy.entry("SHORT", strategy.short, qty=orderQty)
+        strategy.exit("SHORT EXIT", "SHORT", stop=stopPrice, limit=targetPrice)
         tradesToday += 1
         bearSwept := false
         bearBroken := false
         bearZoneActive := false
 
-plot(lastSwingHigh, "Last confirmed swing high", color=color.new(color.red, 75), style=plot.style_stepline)
-plot(lastSwingLow, "Last confirmed swing low", color=color.new(color.lime, 75), style=plot.style_stepline)
-plot(bullZoneActive ? bullZoneTop : na, "Bull FVG top", color=color.new(color.lime, 15), style=plot.style_linebr)
-plot(bullZoneActive ? bullZoneBottom : na, "Bull FVG bottom", color=color.new(color.lime, 15), style=plot.style_linebr)
-plot(bearZoneActive ? bearZoneTop : na, "Bear FVG top", color=color.new(color.red, 15), style=plot.style_linebr)
-plot(bearZoneActive ? bearZoneBottom : na, "Bear FVG bottom", color=color.new(color.red, 15), style=plot.style_linebr)
-plotshape(newBullSweep, title="Bull liquidity sweep", style=shape.circle, location=location.belowbar, color=color.aqua, size=size.tiny, text="SW")
-plotshape(newBearSweep, title="Bear liquidity sweep", style=shape.circle, location=location.abovebar, color=color.orange, size=size.tiny, text="SW")
-plotshape(longSetup and canTrade, title="Potential BUY", style=shape.labelup, location=location.belowbar, color=color.lime, textcolor=color.black, text="BUY")
-plotshape(shortSetup and canTrade, title="Potential SELL", style=shape.labeldown, location=location.abovebar, color=color.red, textcolor=color.white, text="SELL")
+// Clean chart: optional context levels, only the currently active FVG, and entry labels.
+plot(showSwingLevels ? lastSwingHigh : na, "Latest swing high", color=color.new(color.red, 75), style=plot.style_stepline)
+plot(showSwingLevels ? lastSwingLow : na, "Latest swing low", color=color.new(color.lime, 75), style=plot.style_stepline)
+pBullTop = plot(showFVG and bullZoneActive ? bullZoneTop : na, "Bullish FVG top", color=color.new(color.lime, 10), style=plot.style_linebr)
+pBullBottom = plot(showFVG and bullZoneActive ? bullZoneBottom : na, "Bullish FVG bottom", color=color.new(color.lime, 10), style=plot.style_linebr)
+fill(pBullTop, pBullBottom, color=color.new(color.lime, 90), title="Bullish FVG area")
+pBearTop = plot(showFVG and bearZoneActive ? bearZoneTop : na, "Bearish FVG top", color=color.new(color.red, 10), style=plot.style_linebr)
+pBearBottom = plot(showFVG and bearZoneActive ? bearZoneBottom : na, "Bearish FVG bottom", color=color.new(color.red, 10), style=plot.style_linebr)
+fill(pBearTop, pBearBottom, color=color.new(color.red, 90), title="Bearish FVG area")
 
-alertcondition(longSetup and canTrade, "XAUUSD PRO BUY", "Potential XAUUSD BUY: sweep + bullish structure + FVG retest + 15m bias.")
-alertcondition(shortSetup and canTrade, "XAUUSD PRO SELL", "Potential XAUUSD SELL: sweep + bearish structure + FVG retest + 15m bias.")
+plotshape(showSweeps and newBullSweep, title="Bullish liquidity sweep", style=shape.circle, location=location.belowbar, color=color.aqua, size=size.tiny, text="SW")
+plotshape(showSweeps and newBearSweep, title="Bearish liquidity sweep", style=shape.circle, location=location.abovebar, color=color.orange, size=size.tiny, text="SW")
+plotshape(canTrade and longSetup, title="Potential BUY", style=shape.labelup, location=location.belowbar, color=color.lime, textcolor=color.black, text="BUY", size=size.small)
+plotshape(canTrade and shortSetup, title="Potential SELL", style=shape.labeldown, location=location.abovebar, color=color.red, textcolor=color.white, text="SELL", size=size.small)
 
-var table dash = table.new(position.top_right, 2, 5, border_width=1)
-if barstate.islast
-    table.cell(dash, 0, 0, "XAUUSD PRO", bgcolor=color.rgb(25, 35, 50), text_color=color.white)
-    table.cell(dash, 1, 0, "v1.0", bgcolor=color.rgb(25, 35, 50), text_color=color.white)
-    table.cell(dash, 0, 1, "15m bias")
+alertcondition(canTrade and longSetup, "XAUUSD PRO v2 BUY", "Potential XAUUSD BUY: liquidity sweep, displacement break, FVG retest and confirmed 15m bullish bias.")
+alertcondition(canTrade and shortSetup, "XAUUSD PRO v2 SELL", "Potential XAUUSD SELL: liquidity sweep, displacement break, FVG retest and confirmed 15m bearish bias.")
+
+var table dash = table.new(position.top_right, 2, 7, border_width=1)
+if barstate.islast and showDashboard
+    table.cell(dash, 0, 0, "XAUUSD PRO", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
+    table.cell(dash, 1, 0, "v2.0", bgcolor=color.rgb(20, 30, 45), text_color=color.white)
+    table.cell(dash, 0, 1, "15m direction")
     table.cell(dash, 1, 1, bullBias ? "BULLISH" : bearBias ? "BEARISH" : "NEUTRAL", text_color=bullBias ? color.lime : bearBias ? color.red : color.silver)
     table.cell(dash, 0, 2, "RSI")
     table.cell(dash, 1, 2, str.tostring(rsi, "#.0"))
-    table.cell(dash, 0, 3, "Setups today")
+    table.cell(dash, 0, 3, "Entries today")
     table.cell(dash, 1, 3, str.tostring(tradesToday) + " / " + str.tostring(maxTradesDay))
     table.cell(dash, 0, 4, "Session")
-    table.cell(dash, 1, 4, inSession ? "ACTIVE" : "FILTERED", text_color=inSession ? color.lime : color.gray)
+    table.cell(dash, 1, 4, inSession ? "ACTIVE" : "CLOSED", text_color=inSession ? color.lime : color.gray)
+    table.cell(dash, 0, 5, "Volatility")
+    table.cell(dash, 1, 5, volatilityOK ? "OK" : "LOW", text_color=volatilityOK ? color.lime : color.orange)
+    table.cell(dash, 0, 6, "Signal state")
+    table.cell(dash, 1, 6, strategy.position_size > 0 ? "LONG OPEN" : strategy.position_size < 0 ? "SHORT OPEN" : "WAITING")
+
+if barstate.islast and not showDashboard
+    table.clear(dash, 0, 0, 1, 6)
